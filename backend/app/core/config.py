@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_chat_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
+    cohere_api_key: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
