@@ -11,6 +11,7 @@ import {
   FlaskConical,
   LayoutDashboard,
   Lock,
+  LogOut,
   Menu,
   MessageSquareText,
   Moon,
@@ -23,6 +24,12 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { fetchHealth } from "@/lib/api";
+import {
+  AuthSession,
+  clearSession,
+  getStoredSession,
+  SESSION_CHANGE_EVENT,
+} from "@/lib/auth";
 
 interface NavItem {
   href: string;
@@ -45,6 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(true);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -54,6 +62,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       root.classList.remove("dark");
     }
   }, [darkMode]);
+
+  useEffect(() => {
+    setSession(getStoredSession());
+    const syncSession = () => setSession(getStoredSession());
+    window.addEventListener(SESSION_CHANGE_EVENT, syncSession);
+    return () => window.removeEventListener(SESSION_CHANGE_EVENT, syncSession);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -119,7 +134,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu className="h-5 w-5" />
             </Button>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">Acme Enterprise</span>
+              <span className="font-medium text-foreground">
+                {session ? session.organization.name : "Acme Enterprise"}
+              </span>
               <ChevronRight className="h-3.5 w-3.5" />
               <span className="capitalize">
                 {pathname === "/" ? "Command Overview" : pathname.replace("/", "").replace("-", " ")}
@@ -130,13 +147,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2.5">
             <Badge variant="restricted" className="hidden sm:inline-flex">
               <Lock className="h-3 w-3" />
-              RBAC Enforced
+              {session ? session.user.role : "RBAC Enforced"}
             </Badge>
-            <Link href="/login">
-              <Button variant="outline" size="sm">
-                Sign In
-              </Button>
-            </Link>
+            {session ? (
+              <div className="flex items-center gap-2">
+                <span className="hidden text-xs text-muted-foreground md:inline">
+                  {session.user.full_name}
+                </span>
+                <Button variant="outline" size="sm" onClick={clearSession}>
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign Out
+                </Button>
+              </div>
+            ) : (
+              <Link href="/login">
+                <Button variant="outline" size="sm">
+                  Sign In
+                </Button>
+              </Link>
+            )}
           </div>
         </header>
 

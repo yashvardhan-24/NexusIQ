@@ -2,19 +2,46 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Lock, Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Building2, Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { loginUser, registerOrganization } from "@/lib/auth";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [orgName, setOrgName] = useState("");
+  const [orgSlug, setOrgSlug] = useState("acme");
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setError(null);
+    setLoading(true);
+    try {
+      if (mode === "login") {
+        await loginUser({ org_slug: orgSlug, email, password });
+      } else {
+        await registerOrganization({
+          org_name: orgName,
+          org_slug: orgSlug,
+          full_name: fullName,
+          email,
+          password,
+        });
+      }
+      router.push("/");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Authentication failed.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -33,13 +60,88 @@ export default function LoginPage() {
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/15 text-primary ring-1 ring-primary/30">
               <Sparkles className="h-5 w-5" />
             </div>
-            <CardTitle className="text-xl">Sign in to NexusIQ</CardTitle>
+            <CardTitle className="text-xl">
+              {mode === "login" ? "Sign in to NexusIQ" : "Create Organization Workspace"}
+            </CardTitle>
             <CardDescription>
-              Multi-tenant authentication & RBAC enforcement will connect in Milestone M3.
+              {mode === "login"
+                ? "Authenticate with your organization workspace slug and credentials."
+                : "Provision a multi-tenant workspace and initial Org Admin account."}
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-2 rounded-md bg-muted p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setError(null);
+                }}
+                className={`rounded py-1.5 text-xs font-medium transition-colors ${
+                  mode === "login" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("register");
+                  setError(null);
+                }}
+                className={`rounded py-1.5 text-xs font-medium transition-colors ${
+                  mode === "register"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground"
+                }`}
+              >
+                New Organization
+              </button>
+            </div>
+
             <form onSubmit={handleSubmit} className="space-y-3.5">
+              {mode === "register" && (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor="orgName">
+                      Organization Name
+                    </label>
+                    <Input
+                      id="orgName"
+                      required
+                      value={orgName}
+                      onChange={(e) => setOrgName(e.target.value)}
+                      placeholder="Acme Enterprise"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor="fullName">
+                      Admin Full Name
+                    </label>
+                    <Input
+                      id="fullName"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Elena Vance"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="orgSlug">
+                  Workspace Slug
+                </label>
+                <Input
+                  id="orgSlug"
+                  required
+                  value={orgSlug}
+                  onChange={(e) => setOrgSlug(e.target.value)}
+                  placeholder="acme"
+                />
+              </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-medium text-muted-foreground" htmlFor="email">
                   Work Email
@@ -53,6 +155,7 @@ export default function LoginPage() {
                   placeholder="name@company.com"
                 />
               </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-medium text-muted-foreground" htmlFor="password">
                   Password
@@ -61,20 +164,31 @@ export default function LoginPage() {
                   id="password"
                   type="password"
                   required
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                 />
               </div>
-              <Button type="submit" className="w-full">
-                <Lock className="h-4 w-4" />
-                Sign In
-              </Button>
-              {submitted && (
-                <p className="rounded-md border border-primary/30 bg-primary/10 p-2.5 text-xs text-primary">
-                  M2 UI Shell ready — JWT & RBAC endpoints will be wired in Milestone M3.
+
+              {error && (
+                <p className="rounded-md border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-400">
+                  {error}
                 </p>
               )}
+
+              <Button type="submit" className="w-full" disabled={loading}>
+                {mode === "login" ? (
+                  <Lock className="h-4 w-4" />
+                ) : (
+                  <Building2 className="h-4 w-4" />
+                )}
+                {loading
+                  ? "Authenticating..."
+                  : mode === "login"
+                    ? "Sign In"
+                    : "Create Workspace"}
+              </Button>
             </form>
           </CardContent>
         </Card>
