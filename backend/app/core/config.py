@@ -1,8 +1,10 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_INSECURE_JWT_PREFIX = "dev-only-insecure"
 
 
 class Settings(BaseSettings):
@@ -19,6 +21,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_v1_prefix: str = "/api/v1"
     cors_origins: str = "http://localhost:3000"
+    rate_limit_enabled: bool = True
+    auth_rate_limit_per_minute: int = 30
+    ai_rate_limit_per_minute: int = 60
 
     jwt_secret_key: str = Field(
         default="dev-only-insecure-secret-change-me",
@@ -52,6 +57,21 @@ class Settings(BaseSettings):
     openai_chat_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
     cohere_api_key: str = ""
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        if self.app_env in {"staging", "production"}:
+            if (
+                self.jwt_secret_key.startswith(_INSECURE_JWT_PREFIX)
+                or "replace-with" in self.jwt_secret_key
+                or len(self.jwt_secret_key) < 32
+            ):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be at least 32 characters and non-default in staging/production."
+                )
+            if "*" in self.cors_origin_list:
+                raise ValueError("Wildcard CORS origins are forbidden in staging/production.")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:

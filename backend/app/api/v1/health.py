@@ -1,8 +1,11 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response, status
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.deps import DbSession
 from app.core.config import get_settings
 
 router = APIRouter(tags=["health"])
@@ -33,15 +36,24 @@ async def healthz() -> HealthResponse:
 
 
 @router.get("/readyz", response_model=ReadinessResponse, summary="Readiness probe")
-async def readyz() -> ReadinessResponse:
-    # Database, Redis, and S3 connectivity checks will be wired in M3/M4.
+async def readyz(db: DbSession, response: Response) -> ReadinessResponse:
+    db_status = "ok"
+    overall = "ready"
+    try:
+        await db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        db_status = "unavailable"
+        overall = "degraded"
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    settings = get_settings()
     return ReadinessResponse(
-        status="ready",
+        status=overall,
         checks={
             "api": "ok",
-            "database": "configured",
-            "redis": "configured",
-            "object_storage": "configured",
+            "database": db_status,
+            "storage": settings.storage_provider,
+            "ingestion": settings.ingestion_mode,
         },
         timestamp=datetime.now(UTC),
     )
