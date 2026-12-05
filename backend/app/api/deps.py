@@ -66,7 +66,13 @@ def require_roles(*allowed_roles: UserRole) -> Callable[[CurrentUser], User]:
 _require_org_admin = require_roles(UserRole.ORG_ADMIN)
 _require_audit_reader = require_roles(UserRole.ORG_ADMIN, UserRole.AUDITOR)
 _require_knowledge_editor = require_roles(UserRole.ORG_ADMIN, UserRole.KNOWLEDGE_MANAGER)
+_require_research_analyst = require_roles(
+    UserRole.ORG_ADMIN,
+    UserRole.KNOWLEDGE_MANAGER,
+    UserRole.ANALYST,
+)
 
 OrgAdminUser = Annotated[User, Depends(_require_org_admin)]
 AuditReaderUser = Annotated[User, Depends(_require_audit_reader)]
 KnowledgeEditorUser = Annotated[User, Depends(_require_knowledge_editor)]
+ResearchAnalystUser = Annotated[User, Depends(_require_research_analyst)]

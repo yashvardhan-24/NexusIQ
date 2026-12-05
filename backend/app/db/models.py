@@ -49,6 +49,16 @@ class DocumentStatus(StrEnum):
     FAILED = "failed"
 
 
+class ResearchJobStatus(StrEnum):
+    PENDING = "pending"
+    PLANNING = "planning"
+    GATHERING = "gathering"
+    ANALYZING = "analyzing"
+    SYNTHESIZING = "synthesizing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -346,3 +356,45 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     conversation: Mapped["Conversation"] = relationship(back_populates="messages")
+
+
+class ResearchJob(Base):
+    """Autonomous multi-step LangGraph research investigation and synthesized report."""
+
+    __tablename__ = "research_jobs"
+    __table_args__ = (
+        Index("ix_research_jobs_org_user_created", "org_id", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    collection_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=ResearchJobStatus.PENDING.value,
+    )
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    plan: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    findings: Mapped[list[dict[str, object]]] = mapped_column(JSON, nullable=False, default=list)
+    conflicts: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    citations: Mapped[list[dict[str, object]]] = mapped_column(JSON, nullable=False, default=list)
+    report_markdown: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+    )
