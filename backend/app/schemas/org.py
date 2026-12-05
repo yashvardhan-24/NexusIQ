@@ -31,3 +31,41 @@ class AuditLogOut(BaseModel):
     details: dict[str, object]
     ip_address: str | None
     created_at: datetime
+
+
+class OrgAnalyticsOut(BaseModel):
+    total_members: int
+    active_members: int
+    total_collections: int
+    restricted_collections: int
+    total_documents: int
+    indexed_documents: int
+    failed_documents: int
+    total_chunks: int
+    total_conversations: int
+    total_messages: int
+    total_research_jobs: int
+    completed_research_jobs: int
+    total_agents: int
+    total_agent_runs: int
+    audit_events_count: int
+
+
+class OrgIntegrationsOut(BaseModel):
+    llm_provider: str
+    llm_model: str
+    llm_api_key_configured: bool
+    embedding_provider: str
+    embedding_model: str
+    reranker_provider: str
+    storage_provider: str
+    ingestion_mode: str
+    default_top_k: int
+    strict_citation_mode: bool
+    retention_days: int
+
+
+class UpdateOrgIntegrationsRequest(BaseModel):
+    default_top_k: int | None = Field(default=None, ge=1, le=20)
+    strict_citation_mode: bool | None = None
+    retention_days: int | None = Field(default=None, ge=7, le=3650)

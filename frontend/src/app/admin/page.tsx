@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, KeyRound, ScrollText, UserPlus, Users } from "lucide-react";
+import { Activity, FolderLock, KeyRound, ScrollText, Trash2, UserPlus, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,15 +11,26 @@ import {
   AuditLogEntry,
   AuthSession,
   AuthUser,
+  CollectionPermissionItem,
   createOrgMember,
+  fetchCollectionPermissions,
+  fetchOrgAnalytics,
   fetchOrgAuditLogs,
+  fetchOrgIntegrations,
   fetchOrgMembers,
   getStoredSession,
+  grantCollectionPermission,
+  OrgAnalytics,
+  OrgIntegrations,
+  revokeCollectionPermission,
   SESSION_CHANGE_EVENT,
+  updateOrgIntegrations,
+  updateOrgMember,
 } from "@/lib/auth";
+import { CollectionApiItem, fetchCollections } from "@/lib/documents";
 import { cn } from "@/lib/utils";
 
-type AdminTab = "users" | "audit" | "analytics" | "integrations";
+type AdminTab = "users" | "acls" | "audit" | "analytics" | "integrations";
 
 const PREVIEW_USERS = [
   { id: "1", full_name: "Elena Vance", email: "elena@acme.io", role: "org_admin", is_active: true },
@@ -63,8 +74,20 @@ export default function AdminPage() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [members, setMembers] = useState<AuthUser[] | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [analytics, setAnalytics] = useState<OrgAnalytics | null>(null);
+  const [integrations, setIntegrations] = useState<OrgIntegrations | null>(null);
+  const [collections, setCollections] = useState<CollectionApiItem[]>([]);
+  const [selectedColId, setSelectedColId] = useState<string>("");
+  const [permissions, setPermissions] = useState<CollectionPermissionItem[]>([]);
+  const [grantRole, setGrantRole] = useState("analyst");
+  const [grantLevel, setGrantLevel] = useState("read");
 
+  const [auditActionFilter, setAuditActionFilter] = useState("");
+  const [topKInput, setTopKInput] = useState("5");
+  const [retentionInput, setRetentionInput] = useState("365");
+  const [strictCitations, setStrictCitations] = useState(true);
+
+  const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -82,6 +105,9 @@ export default function AdminPage() {
     if (!session) {
       setMembers(null);
       setAuditLogs(null);
+      setAnalytics(null);
+      setIntegrations(null);
+      setCollections([]);
       return;
     }
     setError(null);
@@ -90,10 +116,36 @@ export default function AdminPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load members."));
     fetchOrgAuditLogs(session.access_token)
       .then(setAuditLogs)
-      .catch(() => {
-        /* non-admin/auditor roles receive 403 cleanly */
-      });
+      .catch(() => {});
+    fetchOrgAnalytics(session.access_token)
+      .then(setAnalytics)
+      .catch(() => {});
+    fetchOrgIntegrations(session.access_token)
+      .then((cfg) => {
+        setIntegrations(cfg);
+        setTopKInput(String(cfg.default_top_k));
+        setRetentionInput(String(cfg.retention_days));
+        setStrictCitations(cfg.strict_citation_mode);
+      })
+      .catch(() => {});
+    fetchCollections(session.access_token)
+      .then((cols) => {
+        setCollections(cols);
+        const restricted = cols.find((c) => c.visibility === "restricted") ?? cols[0];
+        if (restricted) setSelectedColId(restricted.id);
+      })
+      .catch(() => {});
   }, [session]);
+
+  useEffect(() => {
+    if (!session || !selectedColId) {
+      setPermissions([]);
+      return;
+    }
+    fetchCollectionPermissions(session.access_token, selectedColId)
+      .then(setPermissions)
+      .catch(() => setPermissions([]));
+  }, [session, selectedColId]);
 
   const handleCreateMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,6 +170,84 @@ export default function AdminPage() {
     }
   };
 
+  const handleToggleActive = async (member: AuthUser) => {
+    if (!session) return;
+    setError(null);
+    try {
+      const updated = await updateOrgMember(session.access_token, member.id, {
+        is_active: !member.is_active,
+      });
+      setMembers((prev) => (prev ? prev.map((m) => (m.id === updated.id ? updated : m)) : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update member.");
+    }
+  };
+
+  const handleRoleChange = async (member: AuthUser, role: string) => {
+    if (!session) return;
+    setError(null);
+    try {
+      const updated = await updateOrgMember(session.access_token, member.id, { role });
+      setMembers((prev) => (prev ? prev.map((m) => (m.id === updated.id ? updated : m)) : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update member role.");
+    }
+  };
+
+  const handleFilterAudit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session) return;
+    try {
+      const logs = await fetchOrgAuditLogs(session.access_token, { action: auditActionFilter });
+      setAuditLogs(logs);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to filter audit logs.");
+    }
+  };
+
+  const handleGrantRoleAcl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session || !selectedColId) return;
+    setError(null);
+    try {
+      const perm = await grantCollectionPermission(session.access_token, selectedColId, {
+        role: grantRole,
+        access_level: grantLevel,
+      });
+      setPermissions((prev) => [...prev, perm]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to grant permission.");
+    }
+  };
+
+  const handleRevokeAcl = async (permId: string) => {
+    if (!session || !selectedColId) return;
+    setError(null);
+    try {
+      await revokeCollectionPermission(session.access_token, selectedColId, permId);
+      setPermissions((prev) => prev.filter((p) => p.id !== permId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to revoke permission.");
+    }
+  };
+
+  const handleSaveIntegrations = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session) return;
+    setError(null);
+    try {
+      const updated = await updateOrgIntegrations(session.access_token, {
+        default_top_k: Number(topKInput),
+        retention_days: Number(retentionInput),
+        strict_citation_mode: strictCitations,
+      });
+      setIntegrations(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save integration settings.");
+    }
+  };
+
+  const isAdmin = session?.user.role === "org_admin";
   const displayedMembers = members ?? PREVIEW_USERS;
   const displayedLogs = auditLogs ?? PREVIEW_AUDIT_LOGS;
 
@@ -127,7 +257,8 @@ export default function AdminPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Admin & Organization</h1>
           <p className="text-sm text-muted-foreground">
-            Manage users, RBAC permissions, immutable audit trails, analytics, and provider configs.
+            Manage users, RBAC permissions, collection ACLs, audit trails, analytics, and
+            integrations.
           </p>
         </div>
         {!session && (
@@ -149,6 +280,7 @@ export default function AdminPage() {
       <div className="flex flex-wrap gap-2 border-b pb-3">
         {[
           { id: "users" as const, label: "Users & RBAC", icon: Users },
+          { id: "acls" as const, label: "Collection ACLs", icon: FolderLock },
           { id: "audit" as const, label: "Audit Logs", icon: ScrollText },
           { id: "analytics" as const, label: "Usage Analytics", icon: Activity },
           { id: "integrations" as const, label: "Integrations", icon: KeyRound },
@@ -171,7 +303,7 @@ export default function AdminPage() {
 
       {tab === "users" && (
         <div className="space-y-4">
-          {session?.user.role === "org_admin" && (
+          {isAdmin && (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
@@ -235,7 +367,8 @@ export default function AdminPage() {
                     <th className="py-2 pr-4">Name</th>
                     <th className="py-2 pr-4">Email</th>
                     <th className="py-2 pr-4">Role</th>
-                    <th className="py-2">Status</th>
+                    <th className="py-2 pr-4">Status</th>
+                    {isAdmin && <th className="py-2">Action</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -246,15 +379,41 @@ export default function AdminPage() {
                         {u.email}
                       </td>
                       <td className="py-3 pr-4">
-                        <Badge variant="secondary" className="font-mono">
-                          {u.role}
-                        </Badge>
+                        {isAdmin && "org_id" in u ? (
+                          <select
+                            value={u.role}
+                            onChange={(e) => handleRoleChange(u as AuthUser, e.target.value)}
+                            className="h-8 rounded border border-input bg-background px-2 font-mono text-xs"
+                          >
+                            <option value="employee">employee</option>
+                            <option value="analyst">analyst</option>
+                            <option value="knowledge_manager">knowledge_manager</option>
+                            <option value="auditor">auditor</option>
+                            <option value="org_admin">org_admin</option>
+                          </select>
+                        ) : (
+                          <Badge variant="secondary" className="font-mono">
+                            {u.role}
+                          </Badge>
+                        )}
                       </td>
-                      <td className="py-3">
+                      <td className="py-3 pr-4">
                         <Badge variant={u.is_active ? "default" : "destructive"}>
                           {u.is_active ? "active" : "inactive"}
                         </Badge>
                       </td>
+                      {isAdmin && "org_id" in u && (
+                        <td className="py-3">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleToggleActive(u as AuthUser)}
+                            disabled={u.id === session?.user.id}
+                          >
+                            {u.is_active ? "Deactivate" : "Activate"}
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -264,11 +423,105 @@ export default function AdminPage() {
         </div>
       )}
 
-      {tab === "audit" && (
+      {tab === "acls" && (
         <Card>
           <CardHeader>
-            <CardTitle>Audit Log Stream</CardTitle>
-            <CardDescription>Append-only compliance events across the organization.</CardDescription>
+            <CardTitle>Collection Access Control Lists</CardTitle>
+            <CardDescription>
+              Grant or revoke explicit role permissions on restricted collections.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {session ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <select
+                    value={selectedColId}
+                    onChange={(e) => setSelectedColId(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    {collections.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.visibility})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={grantRole}
+                    onChange={(e) => setGrantRole(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="employee">employee</option>
+                    <option value="analyst">analyst</option>
+                    <option value="knowledge_manager">knowledge_manager</option>
+                  </select>
+                  <select
+                    value={grantLevel}
+                    onChange={(e) => setGrantLevel(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="read">read</option>
+                    <option value="write">write</option>
+                  </select>
+                  <Button onClick={handleGrantRoleAcl}>Grant Role ACL</Button>
+                </div>
+                <div className="space-y-2">
+                  {permissions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No explicit ACL overrides on this collection.
+                    </p>
+                  ) : (
+                    permissions.map((perm) => (
+                      <div
+                        key={perm.id}
+                        className="flex items-center justify-between rounded-md border bg-background/60 p-2.5 text-xs"
+                      >
+                        <span className="font-mono">
+                          {perm.role ? `role:${perm.role}` : `user:${perm.user_id}`} ·{" "}
+                          {perm.access_level}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleRevokeAcl(perm.id)}
+                          aria-label="Revoke permission"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-rose-400" />
+                        </Button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Sign in as an Org Admin or Knowledge Manager to manage collection ACLs.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "audit" && (
+        <Card>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>Audit Log Stream</CardTitle>
+              <CardDescription>Append-only compliance events across the organization.</CardDescription>
+            </div>
+            {session && (
+              <form onSubmit={handleFilterAudit} className="flex gap-2">
+                <Input
+                  placeholder="Filter action (e.g. member.)"
+                  value={auditActionFilter}
+                  onChange={(e) => setAuditActionFilter(e.target.value)}
+                  className="w-52"
+                />
+                <Button type="submit" size="sm" variant="outline">
+                  Filter
+                </Button>
+              </form>
+            )}
           </CardHeader>
           <CardContent className="space-y-2.5 font-mono text-xs">
             {displayedLogs.map((entry) => (
@@ -287,23 +540,39 @@ export default function AdminPage() {
       )}
 
       {tab === "analytics" && (
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <CardHeader>
-              <CardDescription>Queries (30d)</CardDescription>
-              <CardTitle className="text-2xl">14,280</CardTitle>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardDescription>Median Retrieval Latency</CardDescription>
-              <CardTitle className="text-2xl">240 ms</CardTitle>
+              <CardDescription>Documents Indexed</CardDescription>
+              <CardTitle className="text-2xl">
+                {analytics ? `${analytics.indexed_documents} / ${analytics.total_documents}` : "318"}
+              </CardTitle>
             </CardHeader>
           </Card>
           <Card>
             <CardHeader>
               <CardDescription>Vector Chunks Stored</CardDescription>
-              <CardTitle className="text-2xl">94,120</CardTitle>
+              <CardTitle className="text-2xl">
+                {analytics ? analytics.total_chunks : "94,120"}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardDescription>Knowledge Conversations</CardDescription>
+              <CardTitle className="text-2xl">
+                {analytics ? `${analytics.total_conversations} (${analytics.total_messages} msgs)` : "14,280"}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardDescription>Research Jobs / Agent Runs</CardDescription>
+              <CardTitle className="text-2xl">
+                {analytics
+                  ? `${analytics.completed_research_jobs} / ${analytics.total_agent_runs}`
+                  : "2 / 48"}
+              </CardTitle>
             </CardHeader>
           </Card>
         </div>
@@ -313,42 +582,86 @@ export default function AdminPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">LLM & Embedding Providers</CardTitle>
+              <CardTitle className="text-base">Runtime Providers</CardTitle>
               <CardDescription>Configured via abstract provider adapters</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <div className="flex items-center justify-between">
-                <span>Chat Model</span>
-                <Badge variant="secondary">OpenAI (gpt-4o-mini)</Badge>
+                <span>LLM Provider</span>
+                <Badge variant="secondary">
+                  {integrations ? `${integrations.llm_provider} (${integrations.llm_model})` : "openai (gpt-4o-mini)"}
+                </Badge>
               </div>
               <div className="flex items-center justify-between">
                 <span>Embeddings</span>
-                <Badge variant="secondary">text-embedding-3-small</Badge>
+                <Badge variant="secondary">
+                  {integrations
+                    ? `${integrations.embedding_provider} (${integrations.embedding_model})`
+                    : "text-embedding-3-small"}
+                </Badge>
               </div>
               <div className="flex items-center justify-between">
-                <span>Reranker</span>
-                <Badge variant="secondary">RerankerProvider Adapter</Badge>
+                <span>Reranker / Storage</span>
+                <Badge variant="secondary">
+                  {integrations
+                    ? `${integrations.reranker_provider} / ${integrations.storage_provider}`
+                    : "heuristic / local"}
+                </Badge>
               </div>
             </CardContent>
           </Card>
+
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Storage & Vector Runtime</CardTitle>
-              <CardDescription>Infrastructure backends</CardDescription>
+              <CardTitle className="text-base">Organization Governance Settings</CardTitle>
+              <CardDescription>Retrieval defaults and audit retention policy</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span>Primary + Vector DB</span>
-                <Badge>PostgreSQL + pgvector</Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Queue Broker</span>
-                <Badge>Redis + Celery</Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Object Store</span>
-                <Badge>S3 / MinIO</Badge>
-              </div>
+            <CardContent>
+              {session ? (
+                <form onSubmit={handleSaveIntegrations} className="space-y-3 text-sm">
+                  <div className="flex items-center justify-between gap-4">
+                    <label htmlFor="topK">Default Top-K Chunks</label>
+                    <Input
+                      id="topK"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={topKInput}
+                      onChange={(e) => setTopKInput(e.target.value)}
+                      className="w-24"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <label htmlFor="retention">Audit Retention (days)</label>
+                    <Input
+                      id="retention"
+                      type="number"
+                      min={7}
+                      max={3650}
+                      value={retentionInput}
+                      onChange={(e) => setRetentionInput(e.target.value)}
+                      className="w-24"
+                    />
+                  </div>
+                  <label className="flex items-center justify-between gap-4">
+                    <span>Strict Citation Grounding</span>
+                    <input
+                      type="checkbox"
+                      checked={strictCitations}
+                      onChange={(e) => setStrictCitations(e.target.checked)}
+                    />
+                  </label>
+                  {isAdmin && (
+                    <Button type="submit" size="sm">
+                      Save Settings
+                    </Button>
+                  )}
+                </form>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Sign in as Org Admin to update organization governance settings.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>

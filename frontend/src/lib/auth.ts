@@ -34,6 +34,47 @@ export interface AuditLogEntry {
   created_at: string;
 }
 
+export interface OrgAnalytics {
+  total_members: number;
+  active_members: number;
+  total_collections: number;
+  restricted_collections: number;
+  total_documents: number;
+  indexed_documents: number;
+  failed_documents: number;
+  total_chunks: number;
+  total_conversations: number;
+  total_messages: number;
+  total_research_jobs: number;
+  completed_research_jobs: number;
+  total_agents: number;
+  total_agent_runs: number;
+  audit_events_count: number;
+}
+
+export interface OrgIntegrations {
+  llm_provider: string;
+  llm_model: string;
+  llm_api_key_configured: boolean;
+  embedding_provider: string;
+  embedding_model: string;
+  reranker_provider: string;
+  storage_provider: string;
+  ingestion_mode: string;
+  default_top_k: number;
+  strict_citation_mode: boolean;
+  retention_days: number;
+}
+
+export interface CollectionPermissionItem {
+  id: string;
+  collection_id: string;
+  user_id: string | null;
+  role: string | null;
+  access_level: string;
+  created_at: string;
+}
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
 const SESSION_KEY = "ekp_auth_session";
 export const SESSION_CHANGE_EVENT = "ekp-session-changed";
@@ -129,11 +170,113 @@ export async function createOrgMember(
   return (await res.json()) as AuthUser;
 }
 
-export async function fetchOrgAuditLogs(accessToken: string): Promise<AuditLogEntry[]> {
-  const res = await fetch(`${API_BASE}/org/audit-logs?limit=50`, {
+export async function fetchOrgAuditLogs(
+  accessToken: string,
+  filters?: { action?: string; resourceType?: string },
+): Promise<AuditLogEntry[]> {
+  const params = new URLSearchParams({ limit: "50" });
+  if (filters?.action) params.set("action", filters.action);
+  if (filters?.resourceType) params.set("resource_type", filters.resourceType);
+  const res = await fetch(`${API_BASE}/org/audit-logs?${params.toString()}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
   });
   if (!res.ok) throw new Error(await parseError(res));
   return (await res.json()) as AuditLogEntry[];
+}
+
+export async function updateOrgMember(
+  accessToken: string,
+  memberId: string,
+  payload: { role?: string; is_active?: boolean; full_name?: string },
+): Promise<AuthUser> {
+  const res = await fetch(`${API_BASE}/org/members/${memberId}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()) as AuthUser;
+}
+
+export async function fetchOrgAnalytics(accessToken: string): Promise<OrgAnalytics> {
+  const res = await fetch(`${API_BASE}/org/analytics`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()) as OrgAnalytics;
+}
+
+export async function fetchOrgIntegrations(accessToken: string): Promise<OrgIntegrations> {
+  const res = await fetch(`${API_BASE}/org/integrations`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()) as OrgIntegrations;
+}
+
+export async function updateOrgIntegrations(
+  accessToken: string,
+  payload: {
+    default_top_k?: number;
+    strict_citation_mode?: boolean;
+    retention_days?: number;
+  },
+): Promise<OrgIntegrations> {
+  const res = await fetch(`${API_BASE}/org/integrations`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()) as OrgIntegrations;
+}
+
+export async function fetchCollectionPermissions(
+  accessToken: string,
+  collectionId: string,
+): Promise<CollectionPermissionItem[]> {
+  const res = await fetch(`${API_BASE}/collections/${collectionId}/permissions`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()) as CollectionPermissionItem[];
+}
+
+export async function grantCollectionPermission(
+  accessToken: string,
+  collectionId: string,
+  payload: { user_id?: string; role?: string; access_level: string },
+): Promise<CollectionPermissionItem> {
+  const res = await fetch(`${API_BASE}/collections/${collectionId}/permissions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()) as CollectionPermissionItem;
+}
+
+export async function revokeCollectionPermission(
+  accessToken: string,
+  collectionId: string,
+  permissionId: string,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/collections/${collectionId}/permissions/${permissionId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
 }

@@ -1,10 +1,18 @@
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, status
 
 from app.api.deps import AuditReaderUser, CurrentUser, DbSession, OrgAdminUser
 from app.schemas.auth import OrganizationOut, UserOut
-from app.schemas.org import AuditLogOut, CreateMemberRequest, UpdateMemberRequest
+from app.schemas.org import (
+    AuditLogOut,
+    CreateMemberRequest,
+    OrgAnalyticsOut,
+    OrgIntegrationsOut,
+    UpdateMemberRequest,
+    UpdateOrgIntegrationsRequest,
+)
 from app.services import org_service
 
 router = APIRouter(prefix="/org", tags=["organization"])
@@ -76,8 +84,51 @@ async def update_org_member(
 async def get_audit_logs(
     current_user: AuditReaderUser,
     db: DbSession,
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    action: Annotated[str | None, Query()] = None,
+    resource_type: Annotated[str | None, Query()] = None,
 ) -> list[AuditLogOut]:
     """Return recent audit log entries scoped to the caller's organization."""
-    logs = await org_service.list_audit_logs(db, org_id=current_user.org_id, limit=limit)
+    logs = await org_service.list_audit_logs(
+        db,
+        org_id=current_user.org_id,
+        limit=limit,
+        action=action,
+        resource_type=resource_type,
+    )
     return [AuditLogOut.model_validate(entry) for entry in logs]
+
+
+@router.get("/analytics", response_model=OrgAnalyticsOut)
+async def get_analytics(
+    current_user: AuditReaderUser,
+    db: DbSession,
+) -> OrgAnalyticsOut:
+    """Return organization-scoped document, retrieval, research, and agent metrics."""
+    return await org_service.get_org_analytics(db, org_id=current_user.org_id)
+
+
+@router.get("/integrations", response_model=OrgIntegrationsOut)
+async def get_integrations(
+    current_user: AuditReaderUser,
+    db: DbSession,
+) -> OrgIntegrationsOut:
+    """Return active AI/storage provider configuration and org governance settings."""
+    return await org_service.get_org_integrations(db, org_id=current_user.org_id)
+
+
+@router.patch("/integrations", response_model=OrgIntegrationsOut)
+async def update_integrations(
+    payload: UpdateOrgIntegrationsRequest,
+    request: Request,
+    current_user: OrgAdminUser,
+    db: DbSession,
+) -> OrgIntegrationsOut:
+    """Update organization governance and retrieval defaults."""
+    return await org_service.update_org_integrations(
+        db,
+        org_id=current_user.org_id,
+        actor_user_id=current_user.id,
+        payload=payload,
+        ip_address=_client_ip(request),
+    )
