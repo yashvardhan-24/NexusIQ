@@ -59,6 +59,19 @@ class ResearchJobStatus(StrEnum):
     FAILED = "failed"
 
 
+class AgentStatus(StrEnum):
+    ACTIVE = "active"
+    DRAFT = "draft"
+    ARCHIVED = "archived"
+
+
+class AgentRunStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -398,3 +411,84 @@ class ResearchJob(Base):
         default=utc_now,
         onupdate=utc_now,
     )
+
+
+class Agent(Base):
+    """Configurable enterprise agent with tool and collection allowlists."""
+
+    __tablename__ = "agents"
+    __table_args__ = (
+        UniqueConstraint("org_id", "name", name="uq_agents_org_name"),
+        Index("ix_agents_org_status", "org_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    role: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    system_prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default=AgentStatus.ACTIVE.value)
+    allowed_tools: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    allowed_collection_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    workflow_config: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+    )
+
+    runs: Mapped[list["AgentRun"]] = relationship(
+        back_populates="agent",
+        cascade="all, delete-orphan",
+    )
+
+
+class AgentRun(Base):
+    """Execution record and step-by-step trace for an agent invocation."""
+
+    __tablename__ = "agent_runs"
+    __table_args__ = (
+        Index("ix_agent_runs_org_agent_created", "org_id", "agent_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    triggered_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    input_text: Mapped[str] = mapped_column(Text, nullable=False)
+    output_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=AgentRunStatus.PENDING.value,
+    )
+    trace_steps: Mapped[list[dict[str, object]]] = mapped_column(JSON, nullable=False, default=list)
+    citations: Mapped[list[dict[str, object]]] = mapped_column(JSON, nullable=False, default=list)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    agent: Mapped["Agent"] = relationship(back_populates="runs")
