@@ -6,8 +6,9 @@ settings = get_settings()
 
 celery_app = Celery(
     "ekp_worker",
-    broker=settings.redis_url,
-    backend=settings.redis_url,
+    broker=settings.celery_broker_url,
+    backend=settings.celery_result_backend,
+    include=["app.workers.tasks"],
 )
 
 celery_app.conf.update(

@@ -30,12 +30,20 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://ekp:ekp_dev_password@localhost:5432/ekp"
     redis_url: str = "redis://localhost:6379/0"
+    celery_broker_url: str = "redis://localhost:6379/0"
+    celery_result_backend: str = "redis://localhost:6379/1"
 
+    storage_provider: Literal["s3", "local"] = "local"
+    local_storage_path: str = "./local_storage"
     s3_endpoint_url: str = "http://localhost:9000"
     s3_access_key: str = "minioadmin"
     s3_secret_key: str = "minioadmin"
     s3_bucket: str = "ekp-documents"
     s3_region: str = "us-east-1"
+
+    ingestion_mode: Literal["inline", "celery"] = "inline"
+    max_upload_bytes: int = 25 * 1024 * 1024
+    embedding_dimensions: int = 1536
 
     llm_provider: str = "openai"
     embedding_provider: str = "openai"
