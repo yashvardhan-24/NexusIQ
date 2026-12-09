@@ -60,6 +60,20 @@ export default function DocumentsPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load documents."));
   }, [session, selectedCollectionId]);
 
+  useEffect(() => {
+    if (!session || !documents) return;
+    const hasInFlight = documents.some((d) =>
+      ["pending", "parsing", "chunking", "embedding"].includes(d.status),
+    );
+    if (!hasInFlight) return;
+    const timer = setInterval(() => {
+      fetchDocuments(session.access_token)
+        .then((docs) => setDocuments(docs))
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [session, documents]);
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!session || !selectedFile || !selectedCollectionId) return;

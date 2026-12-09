@@ -69,6 +69,23 @@ export default function ResearchPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load Research AI."));
   }, [session]);
 
+  useEffect(() => {
+    if (!session || !liveJobs) return;
+    const hasInFlight = liveJobs.some((j) => j.status !== "completed" && j.status !== "failed");
+    if (!hasInFlight) return;
+    const timer = setInterval(() => {
+      fetchResearchJobs(session.access_token)
+        .then((jobs) => {
+          setLiveJobs(jobs);
+          setSelectedLiveJob((prev) =>
+            prev ? (jobs.find((item) => item.id === prev.id) ?? jobs[0] ?? null) : (jobs[0] ?? null),
+          );
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [session, liveJobs]);
+
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!session || !brief.trim() || launching) return;

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import math
 import os
 import re
 
@@ -92,7 +93,7 @@ class LocalCrossEncoderReranker(RerankerProvider):
                 RankedCandidate(
                     chunk_id=cand.chunk_id,
                     content=cand.content,
-                    score=round(float(score), 4),
+                    score=round(1.0 / (1.0 + math.exp(-max(-60.0, min(60.0, float(score))))), 4),
                     metadata=cand.metadata,
                 )
                 for cand, score in zip(candidates, scores, strict=True)
