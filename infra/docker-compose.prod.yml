@@ -33,10 +33,14 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - ../.env.production
+      - path: ../.env.production
+        required: false
     environment:
       APP_ENV: production
       RUN_MIGRATIONS: "true"
+      HF_HUB_DISABLE_XET: "1"
+    volumes:
+      - model_cache_prod:/home/appuser/.cache
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,10 +54,26 @@ services:
     restart: unless-stopped
     command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=info", "--concurrency=4"]
     env_file:
-      - ../.env.production
+      - path: ../.env.production
+        required: false
     environment:
       APP_ENV: production
       RUN_MIGRATIONS: "false"
+      HF_HUB_DISABLE_XET: "1"
+    volumes:
+      - model_cache_prod:/home/appuser/.cache
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, pathlib, redis; assert any(b'celery' in p.read_bytes() for p in pathlib.Path('/proc').glob('[0-9]*/cmdline')); redis.from_url(os.environ['CELERY_BROKER_URL']).ping()",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,3 +106,4 @@ services:
 volumes:
   pgdata_prod:
   redisdata_prod:
+  model_cache_prod:

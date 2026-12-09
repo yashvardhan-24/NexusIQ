@@ -12,7 +12,8 @@
    ```bash
    cp .env.production.example .env.production
    ```
-2. Set strong unique values for `JWT_SECRET_KEY` (>= 32 chars, validated at startup), `POSTGRES_PASSWORD`, `CORS_ORIGINS`, `S3_*`, `OPENAI_API_KEY`, and `NEXT_PUBLIC_API_URL`.
+2. Set strong unique values for `JWT_SECRET_KEY` (>= 32 chars, validated at startup), `POSTGRES_PASSWORD`, `CORS_ORIGINS`, `S3_*`, `GEMINI_API_KEY` (or `OPENAI_API_KEY`), `GOOGLE_OAUTH_*`, `SMTP_*` (or `RESEND_API_KEY`), and `NEXT_PUBLIC_API_URL`.
+3. For strict database-layer Row-Level Security (RLS) enforcement in production, create a non-superuser (`NOSUPERUSER NOBYPASSRLS`) role for `DATABASE_URL` instead of using the Postgres superuser role in application queries.
 
 ## 3. Deploy with Docker Compose + Nginx TLS
 
@@ -23,11 +24,27 @@ docker compose --env-file .env.production -f infra/docker-compose.prod.yml up -d
 What happens automatically on boot:
 1. `postgres` initializes `vector` (`pgvector`) and `pgcrypto` extensions via `infra/postgres/init.sql`.
 2. `backend` runs `alembic upgrade head` via `backend/scripts/entrypoint.sh` before starting `uvicorn` (2 workers, non-root `appuser`).
-3. `worker` starts Celery workers listening on Redis for document ingestion and Research AI jobs.
+3. `worker` starts Celery workers listening on Redis for document ingestion and Research AI jobs (sharing `model_cache_prod` with `backend` for local cross-encoder weights).
 4. `frontend` serves the standalone Next.js production bundle.
 5. `nginx` terminates TLS 1.2/1.3, redirects HTTP -> HTTPS, disables buffering for Knowledge AI SSE streams, and routes `/api/` -> `backend:8000` and `/` -> `frontend:3000`.
 
-## 4. Post-Deploy Verification Checklist
+## 4. Database Backups & Restore
+
+Create a compressed `pg_dump` backup (schedule via cron or systemd timer):
+
+```bash
+set -a && . ./.env.production && set +a
+./infra/scripts/backup-postgres.sh ./backups
+```
+
+Restore from a backup archive:
+
+```bash
+set -a && . ./.env.production && set +a
+./infra/scripts/restore-postgres.sh ./backups/ekp_postgres_YYYYMMDDTHHMMSSZ.sql.gz
+```
+
+## 5. Post-Deploy Verification Checklist
 
 1. **Liveness & Readiness**:
    ```bash
