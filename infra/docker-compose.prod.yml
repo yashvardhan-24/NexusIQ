@@ -38,6 +38,7 @@ services:
     environment:
       APP_ENV: production
       RUN_MIGRATIONS: "true"
+      WEB_CONCURRENCY: "2"
       HF_HUB_DISABLE_XET: "1"
     volumes:
       - model_cache_prod:/home/appuser/.cache

@@ -25,9 +25,9 @@ pnpm-debug.log*
 
 # Environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
+!.env.production.example
 
 # IDE & OS
 .DS_Store
@@ -35,6 +35,14 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Local storage / temp
+# Local storage, databases, models & temp
 local_storage/
+backups/
+.fastembed_cache/
+*.db
+*.sqlite
+*.sqlite3
+*.onnx
+*.safetensors
+*.gguf
 *.log

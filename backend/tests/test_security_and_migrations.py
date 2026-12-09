@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from alembic import command
 from app.core.config import Settings, get_settings
+from app.db.session import normalize_async_database_url
 from app.providers.storage import LocalStorageProvider
 
 
@@ -97,3 +98,10 @@ def test_alembic_migrations_upgrade_and_downgrade_cleanly(tmp_path: Path) -> Non
 
     command.upgrade(alembic_cfg, "head")
     command.downgrade(alembic_cfg, "base")
+
+
+def test_normalize_async_database_url_for_managed_postgres() -> None:
+    neon_url = "postgres://user:pass@ep-demo.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+    normalized = normalize_async_database_url(neon_url)
+    assert normalized == "postgresql+asyncpg://user:pass@ep-demo.aws.neon.tech/neondb?ssl=require"
+    assert normalize_async_database_url("sqlite+aiosqlite:///./local.db") == "sqlite+aiosqlite:///./local.db"

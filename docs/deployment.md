@@ -44,7 +44,28 @@ set -a && . ./.env.production && set +a
 ./infra/scripts/restore-postgres.sh ./backups/ekp_postgres_YYYYMMDDTHHMMSSZ.sql.gz
 ```
 
-## 5. Post-Deploy Verification Checklist
+## 5. Option B: Free Split Cloud Deployment (Vercel + Render + Neon + Cloudflare R2)
+
+1. **PostgreSQL + `pgvector` (Neon Free Tier):**
+   - Create a Neon project and enable extensions once in Neon SQL Editor:
+     ```sql
+     CREATE EXTENSION IF NOT EXISTS vector;
+     CREATE EXTENSION IF NOT EXISTS pgcrypto;
+     ```
+   - Copy the pooled/direct Postgres connection string (standard `postgres://...` or `postgresql://...?sslmode=require`; backend automatically normalizes it for `asyncpg`).
+2. **S3 Object Storage (Cloudflare R2 Free Tier):**
+   - Create an R2 bucket (e.g. `ekp-documents-prod`) and an R2 S3 API token.
+   - Set `S3_ENDPOINT_URL=https://<account_id>.r2.cloudflarestorage.com` and `S3_REGION=auto`.
+3. **Backend API on Render (Blueprint [`render.yaml`](../render.yaml)):**
+   - Connect your GitHub repo -> **New + -> Blueprint** (auto-reads `render.yaml`).
+   - Fill the `sync: false` secrets (`DATABASE_URL`, `GEMINI_API_KEY`, `S3_*`, `GOOGLE_OAUTH_*`, `SMTP_*`, `CORS_ORIGINS`, `FRONTEND_BASE_URL`, `GOOGLE_OAUTH_REDIRECT_URI`).
+   - Note: `INGESTION_MODE=inline` and `WEB_CONCURRENCY=1` are pre-set in `render.yaml` to fit the 512MB free web service without paid background workers; upgrade to `INGESTION_MODE=celery` + Upstash Redis (`rediss://...`) + Celery worker when scaling.
+4. **Frontend on Vercel:**
+   - Import the same GitHub repo -> set **Root Directory** to `frontend`.
+   - Set `NEXT_PUBLIC_API_URL=https://<your-render-service>.onrender.com/api/v1` and deploy.
+   - Copy your live `https://<your-app>.vercel.app` domain back into Render's `CORS_ORIGINS`, `FRONTEND_BASE_URL`, `GOOGLE_OAUTH_REDIRECT_URI=https://<your-app>.vercel.app/auth/callback`, and add it in Google Cloud OAuth Authorized JavaScript Origins + Authorized Redirect URIs.
+
+## 6. Post-Deploy Verification Checklist
 
 1. **Liveness & Readiness**:
    ```bash
