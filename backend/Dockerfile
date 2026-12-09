@@ -3,9 +3,14 @@ FROM python:3.11-slim AS base
 WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    HOME=/home/appuser \
+    HF_HOME=/home/appuser/.cache/huggingface \
+    FASTEMBED_CACHE_PATH=/home/appuser/.cache/fastembed
 
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
+RUN addgroup --system appgroup && adduser --system --home /home/appuser --ingroup appgroup appuser \
+    && mkdir -p /home/appuser/.cache \
+    && chown -R appuser:appgroup /home/appuser \
     && pip install --no-cache-dir --upgrade pip
 
 COPY pyproject.toml ./
@@ -15,7 +20,7 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 COPY scripts/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && chown -R appuser:appgroup /app
+RUN chmod +x /entrypoint.sh && chown -R appuser:appgroup /app /home/appuser
 
 USER appuser
 

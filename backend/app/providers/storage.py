@@ -3,6 +3,8 @@ from pathlib import Path
 
 import boto3
 from botocore.client import BaseClient
+from botocore.config import Config
+from botocore.exceptions import ClientError
 
 from app.core.config import get_settings
 from app.providers.base import StorageProvider
@@ -57,16 +59,39 @@ class S3StorageProvider(StorageProvider):
             aws_access_key_id=access_key,
             aws_secret_access_key=secret_key,
             region_name=region,
+            config=Config(s3={"addressing_style": "path"}),
         )
 
+    def _ensure_bucket_sync(self) -> None:
+        try:
+            self._client.head_bucket(Bucket=self.bucket)
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code in {"404", "NoSuchBucket", "NotFound"}:
+                self._client.create_bucket(Bucket=self.bucket)
+                return
+            raise
+
     async def put_object(self, key: str, data: bytes, content_type: str) -> str:
-        await asyncio.to_thread(
-            self._client.put_object,
-            Bucket=self.bucket,
-            Key=key,
-            Body=data,
-            ContentType=content_type,
-        )
+        try:
+            await asyncio.to_thread(
+                self._client.put_object,
+                Bucket=self.bucket,
+                Key=key,
+                Body=data,
+                ContentType=content_type,
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") != "NoSuchBucket":
+                raise
+            await asyncio.to_thread(self._ensure_bucket_sync)
+            await asyncio.to_thread(
+                self._client.put_object,
+                Bucket=self.bucket,
+                Key=key,
+                Body=data,
+                ContentType=content_type,
+            )
         return key
 
     async def get_object(self, key: str) -> bytes:

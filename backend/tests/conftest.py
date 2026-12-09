@@ -20,6 +20,8 @@ def _isolated_test_env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]: 
     monkeypatch.setenv("RERANKER_PROVIDER", "heuristic")
     monkeypatch.setenv("EMAIL_PROVIDER", "console")
     monkeypatch.setenv("WEB_SEARCH_PROVIDER", "none")
+    monkeypatch.setenv("STORAGE_PROVIDER", "local")
+    monkeypatch.setenv("INGESTION_MODE", "inline")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
