@@ -1,3 +1,6 @@
+import asyncio
+import logging
+import os
 import re
 
 import httpx
@@ -5,7 +8,9 @@ import httpx
 from app.core.config import get_settings
 from app.providers.base import RankedCandidate, RerankerProvider
 
+logger = logging.getLogger(__name__)
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_CROSS_ENCODER_CACHE: dict[str, object] = {}
 
 
 class LexicalCrossReranker(RerankerProvider):
@@ -34,7 +39,10 @@ class LexicalCrossReranker(RerankerProvider):
 
             unigram_overlap = len(query_set & doc_set) / max(1, len(query_set))
             bigram_overlap = len(query_bigrams & doc_bigrams) / max(1, len(query_bigrams))
-            combined = min(0.99, round(0.40 * cand.score + 0.40 * unigram_overlap + 0.20 * bigram_overlap, 4))
+            combined = min(
+                0.99,
+                round(0.40 * cand.score + 0.40 * unigram_overlap + 0.20 * bigram_overlap, 4),
+            )
 
             rescored.append(
                 RankedCandidate(
@@ -47,6 +55,53 @@ class LexicalCrossReranker(RerankerProvider):
 
         rescored.sort(key=lambda item: item.score, reverse=True)
         return rescored[:top_k]
+
+
+class LocalCrossEncoderReranker(RerankerProvider):
+    """Open-source local ONNX cross-encoder reranker via fastembed."""
+
+    def __init__(self, model_name: str) -> None:
+        self.model_name = model_name
+        self._fallback = LexicalCrossReranker()
+
+    def _get_encoder(self):  # type: ignore[no-untyped-def]
+        encoder = _CROSS_ENCODER_CACHE.get(self.model_name)
+        if encoder is None:
+            os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+            from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+            encoder = TextCrossEncoder(model_name=self.model_name)
+            _CROSS_ENCODER_CACHE[self.model_name] = encoder
+        return encoder
+
+    async def rerank(
+        self,
+        query: str,
+        candidates: list[RankedCandidate],
+        top_k: int = 5,
+    ) -> list[RankedCandidate]:
+        if not candidates:
+            return []
+
+        try:
+            encoder = await asyncio.to_thread(self._get_encoder)
+            scores = await asyncio.to_thread(
+                lambda: list(encoder.rerank(query, [c.content for c in candidates]))
+            )
+            rescored = [
+                RankedCandidate(
+                    chunk_id=cand.chunk_id,
+                    content=cand.content,
+                    score=round(float(score), 4),
+                    metadata=cand.metadata,
+                )
+                for cand, score in zip(candidates, scores, strict=True)
+            ]
+            rescored.sort(key=lambda item: item.score, reverse=True)
+            return rescored[:top_k]
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Local cross-encoder unavailable (%s); falling back to lexical.", exc)
+            return await self._fallback.rerank(query, candidates, top_k=top_k)
 
 
 class CohereRerankerProvider(RerankerProvider):
@@ -95,6 +150,9 @@ class CohereRerankerProvider(RerankerProvider):
 def get_reranker_provider() -> RerankerProvider:
     """Return configured RerankerProvider."""
     settings = get_settings()
-    if settings.reranker_provider == "cohere" and settings.cohere_api_key.strip():
-        return CohereRerankerProvider(api_key=settings.cohere_api_key)
+    mode = settings.reranker_provider.lower()
+    if mode == "cohere" and settings.cohere_api_key.strip():
+        return CohereRerankerProvider(api_key=settings.cohere_api_key.strip())
+    if mode == "local_cross_encoder" and settings.app_env != "test":
+        return LocalCrossEncoderReranker(model_name=settings.local_reranker_model)
     return LexicalCrossReranker()

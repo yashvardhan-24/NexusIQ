@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import ResearchJobStatus, User
 from app.providers.base import EmbeddingProvider, LLMProvider, RerankerProvider
 from app.providers.llm import GroundedFallbackLLMProvider, get_llm_provider
+from app.providers.web_search import get_web_search_provider
 from app.services.rag_service import retrieve_and_rerank
 
 _NUM_UNIT_RE = re.compile(r"\b(\d+)[\s-]*(days?|months?|years?|percent|%)\b", re.IGNORECASE)
@@ -74,6 +75,7 @@ def build_research_graph(
     *,
     user: User,
     collection_ids: list[uuid.UUID] | None,
+    include_web_search: bool = False,
     on_stage: StageHook | None = None,
     llm: LLMProvider | None = None,
     embedder: EmbeddingProvider | None = None,
@@ -130,6 +132,25 @@ def build_research_graph(
             key=lambda item: float(str(item["score"])),
             reverse=True,
         )[:10]
+
+        if include_web_search:
+            web_results = await get_web_search_provider().search(state["query"], max_results=3)
+            for item in web_results:
+                sorted_cits.append(
+                    {
+                        "index": 0,
+                        "chunk_id": f"web-{len(sorted_cits) + 1}",
+                        "document_id": item.url or "web",
+                        "document_title": item.title,
+                        "collection_id": "web",
+                        "collection_name": "Web Search (DuckDuckGo)",
+                        "page_number": 1,
+                        "section_title": item.url,
+                        "score": 0.5,
+                        "excerpt": item.snippet,
+                    }
+                )
+
         for idx, cit in enumerate(sorted_cits, start=1):
             cit["index"] = idx
 

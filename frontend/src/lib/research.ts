@@ -48,7 +48,12 @@ export async function fetchResearchJobs(accessToken: string): Promise<ResearchJo
 
 export async function createResearchJob(
   accessToken: string,
-  payload: { query: string; title?: string; collection_ids?: string[] },
+  payload: {
+    query: string;
+    title?: string;
+    collection_ids?: string[];
+    include_web_search?: boolean;
+  },
 ): Promise<ResearchJobApi> {
   const res = await fetch(`${API_BASE}/research/jobs`, {
     method: "POST",

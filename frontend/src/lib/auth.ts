@@ -145,6 +145,100 @@ export async function registerOrganization(payload: {
   return data;
 }
 
+export async function refreshAuthSession(): Promise<AuthSession | null> {
+  const current = getStoredSession();
+  if (!current?.refresh_token) return null;
+  const res = await fetch(`${API_BASE}/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: current.refresh_token }),
+  });
+  if (!res.ok) {
+    clearSession();
+    return null;
+  }
+  const updated = (await res.json()) as AuthSession;
+  saveSession(updated);
+  return updated;
+}
+
+export async function fetchGoogleOAuthUrl(
+  orgSlug: string,
+): Promise<{ url: string; configured: boolean }> {
+  const res = await fetch(
+    `${API_BASE}/auth/oauth/google/url?org_slug=${encodeURIComponent(orgSlug)}`,
+    { cache: "no-store" },
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()) as { url: string; configured: boolean };
+}
+
+export async function exchangeGoogleOAuth(code: string, state: string): Promise<AuthSession> {
+  const res = await fetch(`${API_BASE}/auth/oauth/google/callback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, state }),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = (await res.json()) as AuthSession;
+  saveSession(data);
+  return data;
+}
+
+export async function inviteOrgMember(
+  accessToken: string,
+  payload: { email: string; role: string },
+): Promise<{ id: string; email: string; role: string; expires_at: string }> {
+  const res = await fetch(`${API_BASE}/org/invitations`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return (await res.json()) as { id: string; email: string; role: string; expires_at: string };
+}
+
+export async function acceptInvitation(payload: {
+  token: string;
+  full_name: string;
+  password: string;
+}): Promise<AuthSession> {
+  const res = await fetch(`${API_BASE}/auth/accept-invite`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = (await res.json()) as AuthSession;
+  saveSession(data);
+  return data;
+}
+
+export async function requestPasswordReset(orgSlug: string, email: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/auth/forgot-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ org_slug: orgSlug, email }),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = (await res.json()) as { message: string };
+  return data.message;
+}
+
+export async function completePasswordReset(token: string, newPassword: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/auth/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, new_password: newPassword }),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = (await res.json()) as { message: string };
+  return data.message;
+}
+
 export async function fetchOrgMembers(accessToken: string): Promise<AuthUser[]> {
   const res = await fetch(`${API_BASE}/org/members`, {
     headers: { Authorization: `Bearer ${accessToken}` },

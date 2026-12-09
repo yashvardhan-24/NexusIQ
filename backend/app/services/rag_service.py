@@ -7,7 +7,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.db.models import (
     Collection,
     Conversation,
@@ -15,11 +14,12 @@ from app.db.models import (
     DocumentChunk,
     DocumentStatus,
     Message,
+    Organization,
     User,
 )
 from app.providers.base import EmbeddingProvider, LLMProvider, RankedCandidate, RerankerProvider
 from app.providers.embeddings import get_embedding_provider
-from app.providers.llm import get_llm_provider
+from app.providers.llm import GeminiLLMProvider, OpenAILLMProvider, get_llm_provider
 from app.providers.reranker import get_reranker_provider
 from app.schemas.knowledge import CitationOut
 from app.services.audit_service import record_audit_event
@@ -119,17 +119,40 @@ async def resolve_scoped_collections(
     return [cid for cid in permitted if cid in requested_set]
 
 
+async def _resolve_org_rag_prefs(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    requested_top_k: int | None,
+) -> tuple[int, bool]:
+    org = (
+        await db.execute(select(Organization).where(Organization.id == org_id))
+    ).scalar_one_or_none()
+    cfg = (org.settings if org else None) or {}
+    default_top_k = max(1, min(20, int(str(cfg.get("default_top_k", 5)))))
+    strict_mode = bool(cfg.get("strict_citation_mode", True))
+    return (requested_top_k if requested_top_k is not None else default_top_k), strict_mode
+
+
+def _active_model_name(llm_backend: LLMProvider) -> str:
+    if isinstance(llm_backend, GeminiLLMProvider):
+        return llm_backend.model
+    if isinstance(llm_backend, OpenAILLMProvider):
+        return llm_backend.model
+    return "grounded-fallback"
+
+
 async def retrieve_and_rerank(
     db: AsyncSession,
     *,
     user: User,
     query: str,
     collection_ids: list[uuid.UUID] | None = None,
-    top_k: int = 5,
+    top_k: int | None = None,
     embedder: EmbeddingProvider | None = None,
     reranker: RerankerProvider | None = None,
 ) -> tuple[list[uuid.UUID], list[CitationOut]]:
     """Run permission-filtered hybrid search (vector + keyword RRF) and rerank top results."""
+    effective_top_k, _ = await _resolve_org_rag_prefs(db, user.org_id, top_k)
     scoped_ids = await resolve_scoped_collections(
         db,
         user=user,
@@ -152,7 +175,7 @@ async def retrieve_and_rerank(
             scoped_ids=scoped_ids,
             query=query,
             query_vec=query_vec,
-            limit=max(20, top_k * 4),
+            limit=max(20, effective_top_k * 4),
         )
     else:
         candidates = await _hybrid_in_memory(
@@ -161,10 +184,10 @@ async def retrieve_and_rerank(
             scoped_ids=scoped_ids,
             query=query,
             query_vec=query_vec,
-            limit=max(20, top_k * 4),
+            limit=max(20, effective_top_k * 4),
         )
 
-    reranked = await rerank_backend.rerank(query, candidates, top_k=top_k)
+    reranked = await rerank_backend.rerank(query, candidates, top_k=effective_top_k)
     return scoped_ids, _build_citations(reranked)
 
 
@@ -356,19 +379,20 @@ async def ask_knowledge(
     query: str,
     conversation_id: uuid.UUID | None = None,
     collection_ids: list[uuid.UUID] | None = None,
-    top_k: int = 5,
+    top_k: int | None = None,
     ip_address: str | None = None,
     embedder: EmbeddingProvider | None = None,
     reranker: RerankerProvider | None = None,
     llm: LLMProvider | None = None,
 ) -> tuple[Conversation, Message, list[CitationOut]]:
     """Execute permission-filtered RAG, persist turn, and return grounded response."""
+    effective_top_k, strict_mode = await _resolve_org_rag_prefs(db, user.org_id, top_k)
     scoped_ids, citations = await retrieve_and_rerank(
         db,
         user=user,
         query=query,
         collection_ids=collection_ids,
-        top_k=top_k,
+        top_k=effective_top_k,
         embedder=embedder,
         reranker=reranker,
     )
@@ -391,15 +415,15 @@ async def ask_knowledge(
     db.add(user_msg)
 
     llm_backend = llm or get_llm_provider()
-    settings = get_settings()
-    model_name = (
-        settings.openai_chat_model
-        if settings.openai_api_key.strip()
-        else "grounded-fallback"
-    )
+    model_name = _active_model_name(llm_backend)
 
+    sys_prompt = (
+        SYSTEM_PROMPT
+        if strict_mode
+        else "You are NexusIQ, a helpful enterprise assistant. Prefer citing sources like [1]."
+    )
     prompt = _format_rag_prompt(query, citations, history)
-    answer = await llm_backend.generate(SYSTEM_PROMPT, prompt)
+    answer = await llm_backend.generate(sys_prompt, prompt)
 
     serialized_citations = [cit.model_dump() for cit in citations]
     assistant_msg = Message(
@@ -435,19 +459,20 @@ async def stream_knowledge(
     query: str,
     conversation_id: uuid.UUID | None = None,
     collection_ids: list[uuid.UUID] | None = None,
-    top_k: int = 5,
+    top_k: int | None = None,
     ip_address: str | None = None,
     embedder: EmbeddingProvider | None = None,
     reranker: RerankerProvider | None = None,
     llm: LLMProvider | None = None,
 ) -> AsyncIterator[dict[str, object]]:
     """Stream citations and incremental answer tokens, then persist the conversation turn."""
+    effective_top_k, strict_mode = await _resolve_org_rag_prefs(db, user.org_id, top_k)
     scoped_ids, citations = await retrieve_and_rerank(
         db,
         user=user,
         query=query,
         collection_ids=collection_ids,
-        top_k=top_k,
+        top_k=effective_top_k,
         embedder=embedder,
         reranker=reranker,
     )
@@ -481,16 +506,16 @@ async def stream_knowledge(
     }
 
     llm_backend = llm or get_llm_provider()
-    settings = get_settings()
-    model_name = (
-        settings.openai_chat_model
-        if settings.openai_api_key.strip()
-        else "grounded-fallback"
+    model_name = _active_model_name(llm_backend)
+    sys_prompt = (
+        SYSTEM_PROMPT
+        if strict_mode
+        else "You are NexusIQ, a helpful enterprise assistant. Prefer citing sources like [1]."
     )
     prompt = _format_rag_prompt(query, citations, history)
 
     chunks: list[str] = []
-    async for token in llm_backend.stream(SYSTEM_PROMPT, prompt):
+    async for token in llm_backend.stream(sys_prompt, prompt):
         chunks.append(token)
         yield {"event": "token", "data": {"token": token}}
 

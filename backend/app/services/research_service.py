@@ -36,6 +36,7 @@ async def create_research_job(
         title=title,
         query=payload.query.strip(),
         collection_ids=[str(cid) for cid in scoped_ids],
+        plan={"include_web_search": payload.include_web_search},
         status=ResearchJobStatus.PENDING.value,
         progress=0,
     )
@@ -99,6 +100,7 @@ async def run_research_job(db: AsyncSession, *, job_id: uuid.UUID) -> ResearchJo
             db,
             user=user,
             collection_ids=requested_uuids,
+            include_web_search=bool((job.plan or {}).get("include_web_search", False)),
             on_stage=_on_stage,
         )
         final_state = await compiled.ainvoke({"query": job.query})

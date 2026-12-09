@@ -157,11 +157,17 @@ export default function OverviewPage() {
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Citation Grounding Rate</CardDescription>
-            <CardTitle className="text-2xl font-bold text-primary">100%</CardTitle>
+            <CardDescription>
+              {analytics ? "Active Agents / Runs" : "Citation Grounding"}
+            </CardDescription>
+            <CardTitle className="text-2xl font-bold text-primary">
+              {analytics ? `${analytics.total_agents} / ${analytics.total_agent_runs}` : "Preview"}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Page & chunk provenance enforced on every claim
+            {analytics
+              ? `${analytics.total_conversations} Knowledge AI threads`
+              : "Sign in to view live organization metrics"}
           </CardContent>
         </Card>
         <Card>

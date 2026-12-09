@@ -4,10 +4,25 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.core.config import get_settings
 from app.core.rate_limit import rate_limiter
 from app.db.base import Base
 from app.db.session import get_db_session
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _isolated_test_env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:  # type: ignore[misc]
+    """Keep pytest deterministic and independent of developer .env AI keys."""
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "mock")
+    monkeypatch.setenv("RERANKER_PROVIDER", "heuristic")
+    monkeypatch.setenv("EMAIL_PROVIDER", "console")
+    monkeypatch.setenv("WEB_SEARCH_PROVIDER", "none")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture

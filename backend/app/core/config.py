@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -50,13 +50,36 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 25 * 1024 * 1024
     embedding_dimensions: int = 1536
 
-    llm_provider: str = "openai"
-    embedding_provider: str = "openai"
-    reranker_provider: str = "heuristic"
+    llm_provider: str = "auto"
+    embedding_provider: str = "auto"
+    reranker_provider: str = "local_cross_encoder"
+    local_reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     openai_api_key: str = ""
     openai_chat_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
+    gemini_api_key: str = ""
+    gemini_chat_model: str = "gemini-3.5-flash-lite"
+    gemini_embedding_model: str = "gemini-embedding-001"
     cohere_api_key: str = ""
+
+    # OAuth / SSO
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    google_oauth_redirect_uri: str = "http://localhost:3000/auth/callback"
+    frontend_base_url: str = "http://localhost:3000"
+
+    # Email (console | smtp | resend)
+    email_provider: Literal["console", "smtp", "resend"] = "console"
+    email_from: str = "noreply@nexusiq.local"
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = False
+    resend_api_key: str = ""
+
+    # Web search
+    web_search_provider: Literal["duckduckgo", "none"] = "duckduckgo"
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":

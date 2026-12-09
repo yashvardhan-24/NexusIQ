@@ -61,6 +61,8 @@ services:
     container_name: ekp-backend
     env_file:
       - ../.env
+    environment:
+      RUN_MIGRATIONS: "true"
     ports:
       - "8000:8000"
     depends_on:
@@ -77,19 +79,28 @@ services:
     command: celery -A app.workers.celery_app worker --loglevel=info
     env_file:
       - ../.env
+    environment:
+      RUN_MIGRATIONS: "false"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
 
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: ekp-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
   frontend:
     build:
       context: ../frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
     container_name: ekp-frontend
-    environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
     ports:
       - "3000:3000"
     depends_on:

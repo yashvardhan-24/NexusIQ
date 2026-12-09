@@ -1,22 +1,20 @@
 import asyncio
 import uuid
 
-from app.db.session import get_session_factory
+from app.db.session import worker_session
 from app.services.ingestion_service import run_ingestion_pipeline
 from app.services.research_service import run_research_job
 from app.workers.celery_app import celery_app
 
 
 async def _process_async(document_id: uuid.UUID) -> str:
-    factory = get_session_factory()
-    async with factory() as session:
+    async with worker_session() as session:
         doc = await run_ingestion_pipeline(session, document_id=document_id)
         return doc.status
 
 
 async def _research_async(job_id: uuid.UUID) -> str:
-    factory = get_session_factory()
-    async with factory() as session:
+    async with worker_session() as session:
         job = await run_research_job(session, job_id=job_id)
         return job.status
 

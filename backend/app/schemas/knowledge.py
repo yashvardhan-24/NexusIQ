@@ -20,7 +20,7 @@ class CitationOut(BaseModel):
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     collection_ids: list[uuid.UUID] | None = None
-    top_k: int = Field(default=5, ge=1, le=20)
+    top_k: int | None = Field(default=None, ge=1, le=20)
 
 
 class SearchResponse(BaseModel):
@@ -33,7 +33,7 @@ class AskRequest(BaseModel):
     query: str = Field(min_length=1, max_length=4000)
     conversation_id: uuid.UUID | None = None
     collection_ids: list[uuid.UUID] | None = None
-    top_k: int = Field(default=5, ge=1, le=12)
+    top_k: int | None = Field(default=None, ge=1, le=12)
 
 
 class MessageOut(BaseModel):

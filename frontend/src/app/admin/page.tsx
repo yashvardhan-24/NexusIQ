@@ -20,6 +20,7 @@ import {
   fetchOrgMembers,
   getStoredSession,
   grantCollectionPermission,
+  inviteOrgMember,
   OrgAnalytics,
   OrgIntegrations,
   revokeCollectionPermission,
@@ -93,6 +94,9 @@ export default function AdminPage() {
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState("employee");
   const [creating, setCreating] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("employee");
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const sync = () => setSession(getStoredSession());
@@ -167,6 +171,23 @@ export default function AdminPage() {
       setError(err instanceof Error ? err.message : "Failed to create member.");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleInviteMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session) return;
+    setError(null);
+    setInviteNotice(null);
+    try {
+      const invited = await inviteOrgMember(session.access_token, {
+        email: inviteEmail,
+        role: inviteRole,
+      });
+      setInviteNotice(`Invitation email dispatched to ${invited.email} (${invited.role}).`);
+      setInviteEmail("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send invitation.");
     }
   };
 
@@ -349,6 +370,42 @@ export default function AdminPage() {
                     {creating ? "Adding..." : "Add Member"}
                   </Button>
                 </form>
+              </CardContent>
+            </Card>
+          )}
+
+          {isAdmin && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Send Email Invitation</CardTitle>
+                <CardDescription>
+                  Dispatches an onboarding link via configured SMTP / Resend / Mailpit provider.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <form onSubmit={handleInviteMember} className="grid gap-3 sm:grid-cols-3">
+                  <Input
+                    required
+                    type="email"
+                    placeholder="invitee@company.com"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                  />
+                  <select
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="employee">employee</option>
+                    <option value="analyst">analyst</option>
+                    <option value="knowledge_manager">knowledge_manager</option>
+                    <option value="auditor">auditor</option>
+                  </select>
+                  <Button type="submit" variant="outline">
+                    Send Invite Email
+                  </Button>
+                </form>
+                {inviteNotice && <p className="text-xs text-primary">{inviteNotice}</p>}
               </CardContent>
             </Card>
           )}

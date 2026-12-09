@@ -11,6 +11,7 @@ class CreateResearchJobRequest(BaseModel):
     query: str = Field(min_length=5, max_length=4000)
     title: str | None = Field(default=None, max_length=255)
     collection_ids: list[uuid.UUID] | None = None
+    include_web_search: bool = False
 
 
 class ResearchFindingOut(BaseModel):

@@ -4,7 +4,12 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, status
 
 from app.api.deps import AuditReaderUser, CurrentUser, DbSession, OrgAdminUser
-from app.schemas.auth import OrganizationOut, UserOut
+from app.schemas.auth import (
+    InviteMemberRequest,
+    InviteMemberResponse,
+    OrganizationOut,
+    UserOut,
+)
 from app.schemas.org import (
     AuditLogOut,
     CreateMemberRequest,
@@ -13,7 +18,7 @@ from app.schemas.org import (
     UpdateMemberRequest,
     UpdateOrgIntegrationsRequest,
 )
-from app.services import org_service
+from app.services import auth_service, org_service
 
 router = APIRouter(prefix="/org", tags=["organization"])
 
@@ -58,6 +63,29 @@ async def create_org_member(
         ip_address=_client_ip(request),
     )
     return UserOut.model_validate(member)
+
+
+@router.post(
+    "/invitations",
+    response_model=InviteMemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def invite_org_member(
+    payload: InviteMemberRequest,
+    request: Request,
+    current_user: OrgAdminUser,
+    db: DbSession,
+) -> InviteMemberResponse:
+    """Send an email invitation to join the caller's organization."""
+    invite = await auth_service.invite_member(
+        db,
+        org_id=current_user.org_id,
+        actor_user_id=current_user.id,
+        email=payload.email,
+        role=payload.role,
+        ip_address=_client_ip(request),
+    )
+    return InviteMemberResponse.model_validate(invite, from_attributes=True)
 
 
 @router.patch("/members/{member_id}", response_model=UserOut)

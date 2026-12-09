@@ -80,7 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  if (pathname === "/login") {
+  if (pathname === "/login" || pathname.startsWith("/auth/")) {
     return <>{children}</>;
   }
 

@@ -51,3 +51,45 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user: UserOut
     organization: OrganizationOut
+
+
+class GoogleOAuthUrlResponse(BaseModel):
+    url: str
+    configured: bool
+
+
+class GoogleOAuthCallbackRequest(BaseModel):
+    code: str = Field(min_length=4)
+    state: str = Field(min_length=10)
+
+
+class InviteMemberRequest(BaseModel):
+    email: EmailStr
+    role: UserRole = UserRole.EMPLOYEE
+
+
+class InviteMemberResponse(BaseModel):
+    id: uuid.UUID
+    email: str
+    role: UserRole
+    expires_at: datetime
+
+
+class AcceptInviteRequest(BaseModel):
+    token: str = Field(min_length=16)
+    full_name: str = Field(min_length=2, max_length=160)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class ForgotPasswordRequest(BaseModel):
+    org_slug: str = Field(min_length=2, max_length=80)
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=16)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class StatusMessageResponse(BaseModel):
+    message: str

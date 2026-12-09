@@ -40,6 +40,7 @@ export default function ResearchPage() {
   const [selectedLiveJob, setSelectedLiveJob] = useState<ResearchJobApi | null>(null);
   const [selectedPreviewJob, setSelectedPreviewJob] = useState(PREVIEW_RESEARCH_JOBS[0]);
   const [brief, setBrief] = useState("");
+  const [includeWebSearch, setIncludeWebSearch] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,6 +78,7 @@ export default function ResearchPage() {
       const created = await createResearchJob(session.access_token, {
         query: brief.trim(),
         collection_ids: selectedColIds,
+        include_web_search: includeWebSearch,
       });
       setLiveJobs((prev) => (prev ? [created, ...prev] : [created]));
       setSelectedLiveJob(created);
@@ -182,10 +184,22 @@ export default function ResearchPage() {
               placeholder="e.g. Compare our SOC2 key rotation standards across Engineering RFCs and Legal Vendor DPAs, highlighting policy discrepancies..."
               required={Boolean(session)}
             />
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-xs text-muted-foreground">
-                Graph: Plan → Gather → Gap Check → Synthesize
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-4">
+                <span className="font-mono text-xs text-muted-foreground">
+                  Graph: Plan → Gather → Gap Check → Synthesize
+                </span>
+                {session && (
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={includeWebSearch}
+                      onChange={(e) => setIncludeWebSearch(e.target.checked)}
+                    />
+                    Include DuckDuckGo Web Search
+                  </label>
+                )}
+              </div>
               <Button type="submit" disabled={!session || launching}>
                 <Play className="h-4 w-4" />
                 {launching ? "Running Research..." : "Launch Research Job"}

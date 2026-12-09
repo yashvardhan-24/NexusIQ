@@ -222,12 +222,38 @@ async def get_org_analytics(db: AsyncSession, *, org_id: uuid.UUID) -> OrgAnalyt
 def _format_integrations(org: Organization) -> OrgIntegrationsOut:
     settings = get_settings()
     org_cfg = org.settings or {}
+    has_gemini = bool(settings.gemini_api_key.strip())
+    has_openai = bool(settings.openai_api_key.strip())
+    if settings.llm_provider == "gemini" or (settings.llm_provider == "auto" and has_gemini):
+        active_llm_provider = "gemini"
+        active_llm_model = settings.gemini_chat_model
+    elif settings.llm_provider == "openai" or (settings.llm_provider == "auto" and has_openai):
+        active_llm_provider = "openai"
+        active_llm_model = settings.openai_chat_model
+    else:
+        active_llm_provider = "fallback"
+        active_llm_model = "grounded-fallback"
+
+    if settings.embedding_provider == "gemini" or (
+        settings.embedding_provider == "auto" and has_gemini
+    ):
+        active_emb_provider = "gemini"
+        active_emb_model = settings.gemini_embedding_model
+    elif settings.embedding_provider == "openai" or (
+        settings.embedding_provider == "auto" and has_openai
+    ):
+        active_emb_provider = "openai"
+        active_emb_model = settings.openai_embedding_model
+    else:
+        active_emb_provider = "deterministic"
+        active_emb_model = "hash-1536"
+
     return OrgIntegrationsOut(
-        llm_provider=settings.llm_provider,
-        llm_model=settings.openai_chat_model,
-        llm_api_key_configured=bool(settings.openai_api_key.strip()),
-        embedding_provider=settings.embedding_provider,
-        embedding_model=settings.openai_embedding_model,
+        llm_provider=active_llm_provider,
+        llm_model=active_llm_model,
+        llm_api_key_configured=has_gemini or has_openai,
+        embedding_provider=active_emb_provider,
+        embedding_model=active_emb_model,
         reranker_provider=settings.reranker_provider,
         storage_provider=settings.storage_provider,
         ingestion_mode=settings.ingestion_mode,

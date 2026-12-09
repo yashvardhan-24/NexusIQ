@@ -9,12 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Agent, User
 from app.providers.base import LLMProvider
 from app.providers.llm import GroundedFallbackLLMProvider, get_llm_provider
+from app.providers.web_search import get_web_search_provider
 from app.services.rag_service import resolve_scoped_collections, retrieve_and_rerank
 
 AGENT_TOOLS: dict[str, dict[str, str]] = {
     "knowledge_search": {
         "name": "knowledge_search",
         "description": "Permission-scoped hybrid retrieval across authorized collections.",
+    },
+    "web_search": {
+        "name": "web_search",
+        "description": "Free public web search via DuckDuckGo for external context.",
     },
     "document_summarize": {
         "name": "document_summarize",
@@ -113,6 +118,34 @@ def build_agent_graph(
                     "tool": "knowledge_search",
                     "detail": f"Retrieved & reranked {len(citations)} authorized excerpt(s)",
                     "duration_ms": elapsed,
+                }
+            )
+
+        if "web_search" in enabled_tools:
+            t_web = time.perf_counter()
+            web_hits = await get_web_search_provider().search(state["input_text"], max_results=3)
+            for hit in web_hits:
+                citations.append(
+                    {
+                        "index": len(citations) + 1,
+                        "chunk_id": f"web-{len(citations) + 1}",
+                        "document_id": hit.url or "web",
+                        "document_title": hit.title,
+                        "collection_id": "web",
+                        "collection_name": "Web Search (DuckDuckGo)",
+                        "page_number": 1,
+                        "section_title": hit.url,
+                        "score": 0.5,
+                        "excerpt": hit.snippet,
+                    }
+                )
+            elapsed_web = max(1, int((time.perf_counter() - t_web) * 1000))
+            steps.append(
+                {
+                    "step": "2b. web_search",
+                    "tool": "web_search",
+                    "detail": f"Retrieved {len(web_hits)} DuckDuckGo web result(s)",
+                    "duration_ms": elapsed_web,
                 }
             )
 

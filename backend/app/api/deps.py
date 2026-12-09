@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import TokenError, decode_token
 from app.db.models import User, UserRole
-from app.db.session import get_db_session
+from app.db.session import apply_tenant_rls_context, get_db_session
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -42,6 +42,7 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account is inactive or does not exist.",
         )
+    await apply_tenant_rls_context(db, user.org_id)
     return user
 
 
