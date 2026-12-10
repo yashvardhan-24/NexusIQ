@@ -40,6 +40,12 @@ class LocalStorageProvider(StorageProvider):
             await asyncio.to_thread(target.unlink)
 
 
+def _strip_expect_header(request: object, **_: object) -> None:
+    headers = getattr(request, "headers", None)
+    if headers is not None:
+        headers.pop("Expect", None)
+
+
 class S3StorageProvider(StorageProvider):
     """S3 / MinIO compatible object storage provider."""
 
@@ -66,6 +72,7 @@ class S3StorageProvider(StorageProvider):
                 response_checksum_validation="when_required",
             ),
         )
+        self._client.meta.events.register("before-send.s3.*", _strip_expect_header)
 
     def _ensure_bucket_sync(self) -> None:
         try:
