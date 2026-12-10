@@ -53,9 +53,14 @@ set -a && . ./.env.production && set +a
      CREATE EXTENSION IF NOT EXISTS pgcrypto;
      ```
    - Copy the pooled/direct Postgres connection string (standard `postgres://...` or `postgresql://...?sslmode=require`; backend automatically normalizes it for `asyncpg`).
-2. **S3 Object Storage (Cloudflare R2 Free Tier):**
-   - Create an R2 bucket (e.g. `ekp-documents-prod`) and an R2 S3 API token.
-   - Set `S3_ENDPOINT_URL=https://<account_id>.r2.cloudflarestorage.com` and `S3_REGION=auto`.
+2. **S3 Object Storage (Zero-Credit-Card Options: Backblaze B2 / Supabase Storage, or Cloudflare R2):**
+   - **Backblaze B2 (Recommended — 10 GB Free, no credit card for Private buckets):**
+     - Create a **Private** bucket (e.g. `nexusiq-docs`) in Backblaze B2, then create a Read/Write Application Key scoped to that bucket.
+     - Set `S3_ENDPOINT_URL=https://s3.<your-b2-region>.backblazeb2.com` (copy exact endpoint from the B2 bucket page, e.g. `https://s3.us-west-004.backblazeb2.com`), `S3_REGION=<your-b2-region>`, `S3_ACCESS_KEY=<keyID>`, `S3_SECRET_KEY=<applicationKey>`, `S3_BUCKET=<bucket-name>`.
+   - **Supabase Storage (Alternative — 1 GB Free, no credit card):**
+     - Enable S3 Access Keys in Project Settings -> Storage and set `S3_ENDPOINT_URL=https://<project-ref>.supabase.co/storage/v1/s3` (`S3_REGION=us-east-1` or project region). *(Note: free Supabase projects pause after 7 days of inactivity.)*
+   - **Cloudflare R2 (Alternative — 10 GB Free, requires card on file):**
+     - Set `S3_ENDPOINT_URL=https://<account_id>.r2.cloudflarestorage.com` and `S3_REGION=auto`.
 3. **Backend API on Render (Blueprint [`render.yaml`](../render.yaml)):**
    - Connect your GitHub repo -> **New + -> Blueprint** (auto-reads `render.yaml`).
    - Fill the `sync: false` secrets (`DATABASE_URL`, `GEMINI_API_KEY`, `S3_*`, `GOOGLE_OAUTH_*`, `SMTP_*`, `CORS_ORIGINS`, `FRONTEND_BASE_URL`, `GOOGLE_OAUTH_REDIRECT_URI`).
